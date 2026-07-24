@@ -10,7 +10,12 @@ metadata:
   name: backend
   labels: {{- include "idea.labels" . | nindent 4 }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
+  # Only set replicas when NOT autoscaling. With the HPA (or a cluster autoscaler
+  # like vpa-recommender) owning .spec.replicas, Helm must NOT also manage it or
+  # server-side apply fails with a field-ownership conflict.
   replicas: {{ .Values.rollout.replicas }}
+  {{- end }}
   selector:
     matchLabels: { app: backend }
   template:
