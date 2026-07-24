@@ -24,4 +24,4 @@ gen:           ## generate IaC for a cloud from platform.json (needs GEMINI_API_
 	python -m ai.iac_generator generate --provider $(CLOUD) --env $(ENV)
 
 deploy:        ## kick off the pipeline (canary + agent) for CLOUD/ENV
-	@echo "Trigger .github/workflows/deploy.yml with cloud=$(CLOUD) env=$(ENV)"
+	@echo "Trigger .github/workflows/deploy-backend.yml (strategy=canary) and deploy-frontend.yml, both with cloud=$(CLOUD)"
