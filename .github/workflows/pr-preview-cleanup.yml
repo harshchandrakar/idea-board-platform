@@ -49,11 +49,10 @@ jobs:
 
           # 3) Delete the namespace and WAIT — this releases the Postgres PVC's
           #    underlying disk (reclaimPolicy Delete on the default StorageClass).
+          #    The LoadBalancer Service's finalizer (step 1) already released the
+          #    cloud load balancer, so NO cluster-wide LB sweep here — that would
+          #    also delete OTHER namespaces' (incl. production's) LB resources.
           kubectl delete namespace "$NS" --ignore-not-found --wait=true --timeout=300s || true
-
-          # 4) Safety net: sweep any GKE-orphaned load-balancer bits (rare for L4,
-          #    but belt-and-suspenders so nothing lingers billing).
-          bash scripts/gcp_lb_cleanup.sh || true
 
           echo "=== verify nothing remains for $NS ==="
           kubectl get ns "$NS" 2>/dev/null && echo "note: namespace still terminating in background" || echo "namespace gone ✅"
