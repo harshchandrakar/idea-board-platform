@@ -16,6 +16,10 @@ spec:
   template:
     metadata:
       labels: { app: backend }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.service.backendPort | quote }}
+        prometheus.io/path: "/metrics"
     spec:
       containers:
         - name: backend
