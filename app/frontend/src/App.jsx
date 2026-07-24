@@ -89,7 +89,10 @@ export default function App() {
 
   return (
     <main className="wrap">
-      <h1>💡 Idea Board</h1>
+      <header className="hero">
+        <h1>💡 Idea Board</h1>
+        <p className="tagline">Capture the spark before it fades.</p>
+      </header>
       <form onSubmit={submit} className="row">
         <input
           value={text}
@@ -132,7 +135,7 @@ export default function App() {
           </li>
         ))}
         {ideas.length === 0 && !error && (
-          <li className="empty">No ideas yet — add one above.</li>
+          <li className="empty">✨ No ideas yet — add your first one above.</li>
         )}
       </ul>
     </main>
