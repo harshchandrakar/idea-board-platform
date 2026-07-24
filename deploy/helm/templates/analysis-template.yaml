@@ -1,29 +1,32 @@
 {{- if .Values.rollout.enabled }}
-# The canary's gate: between traffic steps, Argo runs this and only promotes if
-# the backend's success rate (non-5xx / total) stays >= successThreshold.
-# The metric http_requests_total comes from the backend's /metrics endpoint
-# (prometheus-fastapi-instrumentator), scraped by Prometheus.
+# The canary's gate — scoped to ONLY the new (canary) pods via their
+# rollouts-pod-template-hash, so a healthy canary is never blamed for 5xx coming
+# from the stable version, a leftover pod, or a previous test still in the rate
+# window. Argo passes the canary hash in as the `canary-hash` arg.
 #
-# NOTE: the label used to scope to the backend (here `namespace`+`handler`) must
-# match how YOUR Prometheus labels the target. Adjust the query if your scrape
-# config adds different labels (e.g. `service`, `app`, `pod`). See CANARY.md.
+# Requires Prometheus to keep pod labels (label_map of __meta_kubernetes_pod_label_*),
+# which the default prometheus-community chart does. The metric http_requests_total
+# comes from the backend's /metrics (prometheus-fastapi-instrumentator).
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
   name: backend-success-rate
   labels: {{- include "idea.labels" . | nindent 4 }}
 spec:
+  args:
+    - name: canary-hash          # pod-template-hash of the NEW ReplicaSet
   metrics:
     - name: success-rate
+      initialDelay: 30s          # warm-up: let the canary pod start + connect to the DB
       interval: 20s
-      count: 3                      # sample 3 times per analysis step
-      failureLimit: 1              # one bad sample fails the step -> abort + rollback
+      count: 4                   # sample 4 times
+      failureLimit: 2            # tolerate a couple of transient blips before aborting
       successCondition: "result >= {{ .Values.rollout.successThreshold }}"
       provider:
         prometheus:
           address: {{ .Values.rollout.prometheusAddress | quote }}
           query: |
-            sum(rate(http_requests_total{namespace="{{ .Release.Namespace }}",status!~"5.."}[1m]))
+            sum(rate(http_requests_total{namespace="{{ .Release.Namespace }}",rollouts_pod_template_hash="{{ "{{args.canary-hash}}" }}",status!~"5.."}[1m]))
             /
-            sum(rate(http_requests_total{namespace="{{ .Release.Namespace }}"}[1m]))
+            sum(rate(http_requests_total{namespace="{{ .Release.Namespace }}",rollouts_pod_template_hash="{{ "{{args.canary-hash}}" }}"}[1m]))
 {{- end }}

@@ -51,10 +51,18 @@ spec:
         - analysis:
             templates:
               - templateName: backend-success-rate
+            args:
+              - name: canary-hash            # scope the metric to the new pods only
+                valueFrom:
+                  podTemplateHashValue: Latest
         - setWeight: 50
         - pause: { duration: {{ .Values.rollout.stepPauseSeconds }} }
         - analysis:
             templates:
               - templateName: backend-success-rate
+            args:
+              - name: canary-hash            # scope the metric to the new pods only
+                valueFrom:
+                  podTemplateHashValue: Latest
         - setWeight: 100
 {{- end }}
