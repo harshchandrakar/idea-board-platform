@@ -102,3 +102,17 @@ jobs:
           python ../../../ai/iac_generator.py assert-nondestructive plan.json --spec ../../../platform.json
           terraform apply -auto-approve plan.bin
           terraform output
+
+      # --- install cluster add-ons the canary needs (GKE apply only) ---
+      - name: GKE credentials (for add-ons)
+        if: ${{ inputs.cloud == 'gcp' && inputs.action == 'apply' }}
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: idea-board
+          location: asia-south1-a
+      - name: Setup Helm
+        if: ${{ inputs.cloud == 'gcp' && inputs.action == 'apply' }}
+        uses: azure/setup-helm@v4
+      - name: Install canary add-ons (Argo Rollouts + Prometheus)
+        if: ${{ inputs.cloud == 'gcp' && inputs.action == 'apply' }}
+        run: bash scripts/install_canary_addons.sh
