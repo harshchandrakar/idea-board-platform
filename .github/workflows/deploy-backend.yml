@@ -85,6 +85,17 @@ jobs:
           echo "PREV_SHA=${IMG##*:}" >> "$GITHUB_ENV"
           echo "previously-deployed backend: ${IMG:-none}"
 
+      # Remove a leftover controller of the OTHER kind so we never end up with a
+      # Deployment AND a Rollout both owning `app: backend` pods (the Service would
+      # then serve stale pods). A prior failed upgrade can leave one behind.
+      - name: Clear stale backend controller
+        run: |
+          if [ "${{ inputs.strategy }}" = "canary" ]; then
+            kubectl -n idea delete deployment backend --ignore-not-found   # switching TO Rollout
+          else
+            kubectl -n idea delete rollout backend --ignore-not-found      # switching TO Deployment
+          fi
+
       # --- deploy ---
       - name: Helm upgrade (backend)
         run: |
