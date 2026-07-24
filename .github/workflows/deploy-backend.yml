@@ -1,6 +1,6 @@
 name: Deploy backend
 # strategy = rolling: readiness-gated deploy + AI health check.
-# strategy = canary: Argo Rollouts progressive canary + AI RCA (see CANARY.md).
+# strategy = canary: Argo Rollouts progressive canary + AI RCA (see README section 5.4).
 on:
   workflow_dispatch:
     inputs:
@@ -25,6 +25,9 @@ jobs:
     env:
       SHA: ${{ github.sha }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+      LANGSMITH_PROJECT: idea-agent
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,11 +103,13 @@ jobs:
             helm upgrade --install idea deploy/helm -n idea --create-namespace \
               --set image.backend="$REG/backend:$SHA" \
               --set image.frontend="$REG/frontend:latest" \
+              --set postgres.password="$DB_PASSWORD" \
               --set rollout.enabled=true --timeout 5m
           else
             helm upgrade --install idea deploy/helm -n idea --create-namespace \
               --set image.backend="$REG/backend:$SHA" \
               --set image.frontend="$REG/frontend:latest" \
+              --set postgres.password="$DB_PASSWORD" \
               --wait --atomic --timeout 5m
           fi
 

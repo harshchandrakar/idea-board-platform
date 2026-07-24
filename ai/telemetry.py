@@ -1,25 +1,57 @@
-"""Observability for the agent's reasoning (Part G).
+"""Observability for the agent's reasoning.
 
-Every decision becomes a structured log line (always) and an OpenTelemetry span
-(if the OTel packages are installed). Point the OTel exporter at LangSmith's OTLP
-endpoint to get the rich trace view; the structured log line is your durable
-audit trail regardless of any backend's retention.
+Every decision and every LLM call becomes a structured JSON log line (always) and,
+when LANGSMITH_API_KEY is set, a run in LangSmith via the native `langsmith` SDK.
+Tracing is best-effort: it never raises into the agent, and the agent runs fine
+with no key and no `langsmith` package installed.
 """
 from __future__ import annotations
 
 import json
+import os
+from datetime import datetime, timezone
 
-try:  # pragma: no cover - optional dependency
-    from opentelemetry import trace
-
-    _tracer = trace.get_tracer("idea-agent")
+try:  # optional dependency
+    from langsmith import Client
 except Exception:  # pragma: no cover
-    _tracer = None
+    Client = None
+
+_PROJECT = os.environ.get("LANGSMITH_PROJECT", "idea-agent")
+
+
+def _make_client():
+    if Client is None or not os.environ.get("LANGSMITH_API_KEY"):
+        return None
+    try:  # pragma: no cover - needs a key
+        return Client()
+    except Exception:
+        return None
+
+
+_LS = _make_client()
 
 
 def _emit_log(payload: dict) -> None:
-    # A single JSON line is easy to search and ship anywhere.
-    print(json.dumps({"agent_decision": payload}, default=str))
+    print(json.dumps(payload, default=str))
+
+
+def _log_run(name: str, run_type: str, inputs: dict, outputs: dict) -> None:
+    """Send one completed run to LangSmith (best-effort)."""
+    if _LS is None:
+        return
+    try:  # pragma: no cover - needs a key
+        now = datetime.now(timezone.utc)
+        _LS.create_run(name=name, run_type=run_type, project_name=_PROJECT,
+                       inputs=inputs, outputs=outputs, start_time=now, end_time=now)
+        if hasattr(_LS, "flush"):
+            _LS.flush()   # short-lived CLI runs must flush before exit
+    except Exception:
+        pass
+
+
+def record_llm(name: str, prompt: str, response: str, model: str = "") -> None:
+    """Trace a single model call so the prompt + reasoning show up in LangSmith."""
+    _log_run(name, "llm", {"prompt": prompt, "model": model}, {"response": response})
 
 
 def record_decision(signals: dict, decision: dict, guardrail: str, result: dict) -> None:
@@ -33,12 +65,9 @@ def record_decision(signals: dict, decision: dict, guardrail: str, result: dict)
         "confidence": decision.get("confidence"),
         "verified": result.get("verified"),
     }
-    _emit_log(payload)
-    if _tracer is None:
-        return
-    with _tracer.start_as_current_span("agent.decision") as span:  # pragma: no cover
-        for key, value in payload.items():
-            span.set_attribute(f"agent.{key}", str(value))
+    _emit_log({"agent_decision": payload})
+    _log_run("agent.decision", "chain",
+             {"signals": signals, "trigger": payload["trigger"]}, payload)
 
 
 def _trigger(signals: dict) -> str:

@@ -11,6 +11,14 @@ import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
 
+try:  # traces model calls to LangSmith when configured; optional
+    from . import telemetry
+except ImportError:  # pragma: no cover - imported as a top-level module
+    try:
+        import telemetry
+    except ImportError:
+        telemetry = None
+
 
 class LLMClient(ABC):
     """One job: turn a prompt into text."""
@@ -49,7 +57,10 @@ class GeminiClient(LLMClient):
                 req = urllib.request.Request(url, data=body, headers=headers)
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     data = json.load(r)
-                return data["candidates"][0]["content"]["parts"][0]["text"]
+                text = data["candidates"][0]["content"]["parts"][0]["text"]
+                if telemetry is not None:
+                    telemetry.record_llm("gemini.ask", prompt, text, self.model)
+                return text
             except urllib.error.HTTPError as e:
                 last_err = e
                 # 429 (rate limit) / 503 (overloaded) are transient — back off and retry.

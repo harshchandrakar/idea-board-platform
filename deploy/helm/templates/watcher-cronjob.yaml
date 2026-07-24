@@ -18,10 +18,11 @@ spec:
               env:
                 - name: AGENT_AUTONOMY
                   value: {{ .Values.watcher.autonomy | quote }}
+                - name: LANGSMITH_PROJECT
+                  value: {{ .Values.observability.langsmithProject | quote }}
+                # optional: true -> missing keys don't block the pod from starting
                 - name: GEMINI_API_KEY
-                  valueFrom: { secretKeyRef: { name: idea-secrets, key: gemini } }
+                  valueFrom: { secretKeyRef: { name: idea-secrets, key: gemini, optional: true } }
                 - name: LANGSMITH_API_KEY
-                  valueFrom: { secretKeyRef: { name: idea-secrets, key: langsmith } }
-                - name: OTEL_EXPORTER_OTLP_ENDPOINT
-                  value: {{ .Values.observability.otelEndpoint | quote }}
+                  valueFrom: { secretKeyRef: { name: idea-secrets, key: langsmith, optional: true } }
 {{- end }}

@@ -2,14 +2,15 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: idea
-      POSTGRES_PASSWORD: idea
-      POSTGRES_DB: ideas
+      # Overridable via a local .env file (see .env.example); defaults are dev-only.
+      POSTGRES_USER: ${POSTGRES_USER:-idea}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-idea}
+      POSTGRES_DB: ${POSTGRES_DB:-ideas}
     ports: ["5432:5432"]
     healthcheck:
-      # Must name the DB (-d ideas); without it pg_isready probes a db called
-      # "idea" (the username), which doesn't exist -> FATAL spam every 5s.
-      test: ["CMD-SHELL", "pg_isready -U idea -d ideas"]
+      # Must name the DB (-d); without it pg_isready probes a db named after the
+      # user, which doesn't exist -> FATAL spam every 5s.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-idea} -d ${POSTGRES_DB:-ideas}"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -17,7 +18,7 @@ services:
   backend:
     build: ./app/backend
     environment:
-      DATABASE_URL: postgresql+psycopg2://idea:idea@db:5432/ideas
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://idea:idea@db:5432/ideas}
     ports: ["8000:8000"]
     depends_on:
       db:

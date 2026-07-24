@@ -11,6 +11,8 @@ stringData:
   POSTGRES_USER: {{ .Values.postgres.user | quote }}
   POSTGRES_PASSWORD: {{ .Values.postgres.password | quote }}
   POSTGRES_DB: {{ .Values.postgres.db | quote }}
+  # Full connection string, assembled here so the backend never sees plaintext creds.
+  DATABASE_URL: {{ printf "postgresql+psycopg2://%s:%s@postgres:5432/%s" .Values.postgres.user .Values.postgres.password .Values.postgres.db | quote }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

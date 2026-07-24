@@ -1,5 +1,4 @@
 replicaCount: 2            # used only when autoscaling is off
-databaseUrl: "postgresql+psycopg2://idea:idea@postgres:5432/ideas"
 image:
   backend: ""              # set by the pipeline
   frontend: ""
@@ -10,16 +9,23 @@ service:
   frontendType: ClusterIP  # previews override to LoadBalancer
 
 # In-cluster shared Postgres. Set enabled: false to use Cloud SQL/RDS instead.
+# The chart builds DATABASE_URL into the idea-db Secret; the backend reads it via
+# secretKeyRef (never an inline plaintext value). Supply the password at deploy
+# time, e.g. --set postgres.password=$DB_PASSWORD (from a CI secret) — never commit it.
 postgres:
   enabled: true
   image: postgres:16-alpine
   user: idea
-  password: idea
+  password: ""            # REQUIRED at deploy time; empty by default, never hardcoded
   db: ideas
   storage: 2Gi
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits:   { cpu: 500m, memory: 256Mi }
+
+# For an external managed DB (postgres.enabled=false): name a pre-existing Secret
+# that holds a DATABASE_URL key. Leave empty to fall back to SQLite.
+externalDatabaseSecret: ""
 
 # HPA — scales pods on CPU (needs the resource requests below).
 autoscaling:
@@ -56,4 +62,4 @@ watcher:
   endpoint: "http://frontend"
 
 observability:
-  otelEndpoint: "https://api.smith.langchain.com/otel"
+  langsmithProject: "idea-agent"   # LANGSMITH_API_KEY is provided as a Secret/env

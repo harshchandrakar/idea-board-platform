@@ -19,6 +19,9 @@ jobs:
     env:
       SHA: ${{ github.sha }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+      LANGSMITH_PROJECT: idea-agent
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,6 +74,7 @@ jobs:
           helm upgrade --install idea deploy/helm -n idea --create-namespace \
             --set image.frontend="$REG/frontend:$SHA" \
             --set image.backend="$REG/backend:latest" \
+            --set postgres.password="$DB_PASSWORD" \
             --wait --atomic --timeout 5m
 
       # --- AI canary: functional health check; rollback + RCA if the app is broken ---

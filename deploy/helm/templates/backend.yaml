@@ -24,10 +24,9 @@ spec:
           image: {{ .Values.image.backend | quote }}
           ports:
             - containerPort: {{ .Values.service.backendPort }}
-          {{- if .Values.databaseUrl }}
-          env:                          # unset -> backend falls back to SQLite
-            - name: DATABASE_URL
-              value: {{ .Values.databaseUrl | quote }}
+          {{- if or .Values.postgres.enabled .Values.externalDatabaseSecret }}
+          env:                          # from Secret; unset -> backend falls back to SQLite
+            {{- include "idea.dbEnv" . | nindent 12 }}
           {{- end }}
           resources: {{- toYaml .Values.resources.backend | nindent 12 }}
           readinessProbe:

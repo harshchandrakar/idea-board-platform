@@ -17,6 +17,7 @@ jobs:
       id-token: write
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       PR_NUMBER: ${{ github.event.issue.number }}
     steps:
       # issue_comment events point at the DEFAULT branch — explicitly check out
@@ -98,6 +99,7 @@ jobs:
           helm upgrade --install "$NS" deploy/helm -n "$NS" --create-namespace \
             --set image.backend="$REG/backend:$SHA" \
             --set image.frontend="$REG/frontend:$SHA" \
+            --set postgres.password="$DB_PASSWORD" \
             --set service.frontendType=LoadBalancer --wait --timeout 8m
           echo "HELM_RC=$?" >> "$GITHUB_ENV"
           set -e
