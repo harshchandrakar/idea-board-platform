@@ -20,7 +20,7 @@ jobs:
       SHA: ${{ github.sha }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
-      LANGSMITH_PROJECT: idea-agent
+      LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
     steps:
       - uses: actions/checkout@v4

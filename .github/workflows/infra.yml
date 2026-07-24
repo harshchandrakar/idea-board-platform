@@ -28,6 +28,8 @@ jobs:
       id-token: write
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+      LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
