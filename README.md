@@ -60,7 +60,7 @@ ai/                    The AI layer
   iac_generator.py     Generate Terraform from platform.json + deterministic safety checks
   command_router.py    Map a /ops PR comment to one allowlisted preview command
   summarize.py         AI summary of a PR diff (/ops summarize)
-  telemetry.py         Decision records via OpenTelemetry (+ LangSmith) and structured logs
+  telemetry.py         Decision records as structured logs, plus LangSmith traces via the native langsmith SDK
   prompts/             Prompt templates (*.txt), loaded by ai.prompts.render()
 
 deploy/helm/           Portable Kubernetes chart — the app-deploy layer
@@ -321,9 +321,11 @@ hand-edit files under `infra/generated/` — they're overwritten on the next run
 ## 8. Deploy to a cloud
 
 1. **Store secrets** in GitHub Actions: cloud credentials (keyless preferred), a Terraform
-   remote-state bucket name, `GEMINI_API_KEY`, `DB_PASSWORD` (the Postgres password —
-   never committed; injected into the `idea-db` Secret at deploy time), and optionally
-   `LANGSMITH_API_KEY` for tracing.
+   remote-state bucket name, `GEMINI_API_KEY`, `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`
+   (the in-cluster Postgres credentials — never committed; injected into the `idea-db` Secret
+   at deploy time), and optionally `LANGSMITH_API_KEY`/`LANGSMITH_PROJECT` for tracing. See
+   [§9 Environment variables](#9-environment-variables) for the full list and exactly which
+   workflow consumes each one.
 2. **Provision** — run the **Infra** workflow with `cloud` and `action=apply`.
 3. **Deploy** — run **Deploy backend** and **Deploy frontend**; the frontend workflow prints
    the public URL once the load balancer is ready.
@@ -370,7 +372,40 @@ Always `destroy` when done testing.
 
 ---
 
-## 9. Verification status
+## 9. Environment variables
+
+Every env var / GitHub Actions secret the platform reads, in one place.
+
+### Local development
+
+| Variable | Required? | Default if unset | Purpose |
+|---|---|---|---|
+| `DATABASE_URL` | No | falls back to a local SQLite file | Postgres connection string. Compose sets this for you; running the backend directly, leave it unset for zero-setup SQLite. |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | No (Compose-only) | `idea` / `idea` / `ideas` | Local Postgres container credentials, read by `docker-compose.yml`. |
+| `GEMINI_API_KEY` | Only if you call the model directly (`make gen`, `ai.agent canary/rca/watch`) | — | `GeminiClient` raises immediately if missing when it's actually asked to reason. `make demo` needs no key — it runs entirely against `ScriptedLLMClient`/`SimulatedCluster`. |
+| `LANGSMITH_API_KEY` | No, optional | tracing off | Enables LangSmith tracing of every agent decision via the native `langsmith` SDK. Best-effort — the agent runs identically with or without it. |
+| `LANGSMITH_PROJECT` | No, optional | `"idea-agent"` (code default) | LangSmith project name traces are grouped under. |
+
+### GitHub Actions secrets (CI/CD)
+
+| Secret | Consumed by | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | `infra.yml`, `deploy-backend.yml`, `deploy-frontend.yml`, `pr-command.yml` | Every `ai/` module LLM call in CI. |
+| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | same 4 | Optional tracing — never blocks a pipeline if absent. |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `deploy-backend.yml` (owns them — see §6), `pr-command.yml` (full-stack PR preview) | In-cluster Postgres credentials, passed via Helm `--set postgres.user/.password/.db`. |
+| `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT` | `infra.yml`, `deploy-backend.yml`, `deploy-frontend.yml`, `pr-command.yml`, `pr-preview-cleanup.yml` | Keyless GCP auth (Workload Identity Federation) — no long-lived key ever stored. |
+| `GCP_TF_STATE_BUCKET` | `infra.yml` only | Terraform remote-state bucket, GCP. |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` | `infra.yml`, `deploy-backend.yml`, `deploy-frontend.yml` only | AWS auth + region. |
+| `AWS_TF_STATE_BUCKET` | `infra.yml` only | Terraform remote-state bucket, AWS. |
+| `GITHUB_TOKEN` | every image-building workflow | Built-in, no setup — GHCR login. |
+
+> ⚠️ **PR previews are GKE-only today.** `pr-command.yml` and `pr-preview-cleanup.yml` each have a GCP auth step but no AWS one, so an AWS-hosted cluster has no `/ops` preview path yet — cluster provisioning and the production/staging deploys fully support both clouds, previews don't.
+>
+> ⚠️ **Not currently wired to anything:** a standalone `DATABASE_URL` *secret* (as opposed to the env var above) is local-dev-only and never read by any workflow; `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, and `OTEL_TRACES_EXPORTER` aren't consumed anywhere either — there's no OpenTelemetry code in the repo, tracing goes straight to LangSmith via the native SDK (`LANGSMITH_API_KEY` above). If you've set these as repo secrets expecting them to do something, they currently don't.
+
+---
+
+## 10. Verification status
 
 Verified in a sandbox with `pytest`, `node`, `helm`, and `terraform`:
 
