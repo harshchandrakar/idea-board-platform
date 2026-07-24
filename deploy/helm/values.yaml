@@ -58,6 +58,7 @@ resources:
 ingress:
   enabled: true
   host: ""                 # e.g. idea.example.com
+  gkeBackendConfig: true   # GKE: health-check the backend on /api/health (avoids 404 resets)
 canary:
   enabled: false
   weight: 10
