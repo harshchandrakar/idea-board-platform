@@ -1,7 +1,5 @@
-# REFERENCE TEMPLATE — GKE cluster + autoscaling node pool.
-# The LLM adapts THIS file (region, zone, machine type, node min/max) from
-# platform.json into infra/generated/gcp/main.tf. It must keep every resource
-# and output; it only changes the marked values. Known-good, hand-written.
+# Reference template: GKE cluster + autoscaling node pool. The LLM adapts the
+# "# <ADAPT>" values from platform.json into infra/generated/gcp/main.tf.
 
 terraform {
   required_version = ">= 1.5"

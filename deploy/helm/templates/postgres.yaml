@@ -1,8 +1,6 @@
 {{- if .Values.postgres.enabled }}
-# In-cluster Postgres: one pod backed by a persistent disk, shared by ALL
-# backend pods via a stable Service name ("postgres"). This is the cheapest way
-# to have a real shared database that survives pod restarts and works when the
-# backend scales to many replicas (they all talk to this one Service).
+# In-cluster Postgres: one pod + a persistent disk, shared by all backend pods
+# via the "postgres" Service.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -14,8 +12,6 @@ stringData:
   POSTGRES_PASSWORD: {{ .Values.postgres.password | quote }}
   POSTGRES_DB: {{ .Values.postgres.db | quote }}
 ---
-# A PersistentVolumeClaim asks the cloud for a disk. On GKE/EKS this provisions
-# a real block volume, so the data outlives the pod.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -33,8 +29,8 @@ metadata:
   name: postgres
   labels: {{- include "idea.labels" . | nindent 4 }}
 spec:
-  replicas: 1                      # a single DB instance (stateful; do not scale)
-  strategy: { type: Recreate }     # never run two pods on the same disk at once
+  replicas: 1
+  strategy: { type: Recreate }     # one pod per disk
   selector:
     matchLabels: { app: postgres }
   template:
@@ -48,8 +44,8 @@ spec:
             - containerPort: 5432
           envFrom:
             - secretRef: { name: idea-db }
-          # PGDATA subdir avoids the "lost+found" issue on some volumes.
-          env:
+          env:                        # subdir avoids the lost+found issue
+
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           volumeMounts:

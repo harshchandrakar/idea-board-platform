@@ -1,10 +1,6 @@
 name: Deploy backend
-# Ships the backend. strategy input:
-#   rolling (default): rolling deploy, readiness-gated + --atomic, then a
-#     kubectl-based AI health check that rolls back with an RCA if broken.
-#   canary: Argo Rollouts shifts traffic 20% -> 50% -> 100% with
-#     Prometheus success-rate analysis between steps; on abort it auto-rolls-back
-#     and the AI writes the root-cause. Requires Argo Rollouts + Prometheus (CANARY.md).
+# strategy = rolling: readiness-gated deploy + AI health check.
+# strategy = canary: Argo Rollouts progressive canary + AI RCA (see CANARY.md).
 on:
   workflow_dispatch:
     inputs:

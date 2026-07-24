@@ -1,12 +1,6 @@
 name: Infra — provision cluster
-# Separate INFRA workflow. It GENERATES the cluster's Terraform from platform.json
-# (adapting the provider's reference template in infra/templates/), runs the
-# validation gauntlet, then applies. Change cloud/sizing in platform.json — no
-# hand-editing .tf. Run rarely; the cluster is long-lived.
-#
-# One-time: a remote-state bucket (so the cluster is remembered between runs):
-#   GCP:  gsutil mb -l asia-south1 gs://<you>-idea-tfstate   -> secret GCP_TF_STATE_BUCKET
-#   AWS:  aws s3 mb s3://<you>-idea-tfstate --region ap-south-1 -> secret AWS_TF_STATE_BUCKET
+# Generates the cluster's Terraform from platform.json, validates, then applies.
+# Needs a remote-state bucket: secret GCP_TF_STATE_BUCKET / AWS_TF_STATE_BUCKET.
 on:
   workflow_dispatch:
     inputs:

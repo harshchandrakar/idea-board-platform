@@ -16,6 +16,18 @@ def test_rule_based_status():
     assert cr.rule_based_route("what's the status?")["command"] == "preview-status"
 
 
+def test_rule_based_summarize():
+    assert cr.rule_based_route("summarize this PR")["command"] == "summarize"
+    assert cr.rule_based_route("what changed here?")["command"] == "summarize"
+
+
+def test_summarize_is_read_only():
+    # the summarize command only runs git+AI locally, never touches any namespace
+    cmds = " ".join(cr.generate_commands({"command": "summarize"}, pr="42"))
+    assert "ai.summarize" in cmds
+    assert "helm" not in cmds and "kubectl" not in cmds
+
+
 def test_rule_based_unknown_is_help():
     assert cr.rule_based_route("make me a sandwich")["command"] == "help"
 

@@ -1,10 +1,6 @@
 name: PR Ops (preview only)
-# AI-assisted PREVIEW command generation (case-study idea #1), locked to dev.
-# Comment on a PR:
-#   /ops give me a preview        -> deploys an isolated preview, replies with the link
-#   /ops what's the status?       -> shows this PR's preview status
-#   /ops tear it down             -> removes this PR's preview
-# Everything is scoped to namespace idea-pr-<PR#>. It can NEVER touch production.
+# `/ops <text>` on a PR -> AI picks a preview command (deploy/status/down),
+# scoped to namespace idea-pr-<PR#>. Cannot touch production.
 on:
   issue_comment:
     types: [created]
@@ -28,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: refs/pull/${{ github.event.issue.number }}/head
+          fetch-depth: 0   # full history so 'summarize' can diff against main
       - name: Use the PR head commit as the image tag
         run: echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
@@ -61,19 +58,19 @@ jobs:
 
       # --- cluster access (skipped for 'help') ---
       - name: GCP auth (keyless)
-        if: ${{ env.COMMAND != 'help' }}
+        if: ${{ env.COMMAND != 'help' && env.COMMAND != 'summarize' }}
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
       - name: GKE kubeconfig
-        if: ${{ env.COMMAND != 'help' }}
+        if: ${{ env.COMMAND != 'help' && env.COMMAND != 'summarize' }}
         uses: google-github-actions/get-gke-credentials@v2
         with:
           cluster_name: idea-board
           location: asia-south1-a
       - name: Setup Helm
-        if: ${{ env.COMMAND != 'help' }}
+        if: ${{ env.COMMAND != 'help' && env.COMMAND != 'summarize' }}
         uses: azure/setup-helm@v4
 
       # --- deploy-preview: build images + isolated release + fetch the link ---
@@ -120,6 +117,15 @@ jobs:
           NS="idea-pr-${PR_NUMBER}"
           { echo '```'; kubectl get pods -n "$NS" 2>&1 || echo "no preview found for this PR"; echo '```'; } > /tmp/status.md
 
+      # --- summarize: AI reads the PR diff and explains the changes (read-only) ---
+      - name: Summarize PR changes
+        if: ${{ env.COMMAND == 'summarize' }}
+        run: |
+          git fetch origin main:refs/remotes/origin/main --depth=100 2>/dev/null || true
+          BASE=$(git merge-base origin/main HEAD 2>/dev/null || echo "")
+          if [ -n "$BASE" ]; then DIFF=$(git diff "$BASE"...HEAD); else DIFF=$(git diff HEAD~1...HEAD); fi
+          { echo "### 🧠 AI summary of this PR"; echo; echo "$DIFF" | python -m ai.summarize; } > /tmp/summary.md
+
       - name: Tear down preview
         if: ${{ env.COMMAND == 'preview-down' }}
         run: |
@@ -145,6 +151,8 @@ jobs:
               } else {
                 body = `❌ Preview \`idea-pr-${pr}\` failed to become healthy. Pod state:\n\`\`\`\n${pods}\n\`\`\`\nSee the workflow logs for details, or \`/ops tear it down\` to clean up.`;
               }
+            } else if (cmd === 'summarize') {
+              body = fs.existsSync('/tmp/summary.md') ? fs.readFileSync('/tmp/summary.md', 'utf8') : 'no summary available';
             } else if (cmd === 'preview-status') {
               body = fs.existsSync('/tmp/status.md') ? fs.readFileSync('/tmp/status.md', 'utf8') : 'no status available';
             } else if (cmd === 'preview-down') {

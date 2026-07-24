@@ -1,8 +1,5 @@
 name: Deploy frontend
-# Ships ONLY the frontend: build image -> push GHCR -> Helm-upgrade just the
-# frontend (readiness-gated, --atomic auto-rollback) -> then the AI agent runs a
-# CANARY health check and rolls back with a plain-English RCA if the app is broken.
-# (Infra must exist first — run "Infra — provision cluster".)
+# Build the frontend -> GHCR -> Helm-upgrade (readiness-gated) -> publish the URL.
 on:
   workflow_dispatch:
     inputs:

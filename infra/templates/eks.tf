@@ -1,8 +1,5 @@
-# REFERENCE TEMPLATE — EKS cluster + autoscaling managed node group.
-# The LLM adapts THIS file (region, instance type, node min/max) from
-# platform.json into infra/generated/aws/main.tf. It must keep every module,
-# resource, and output; it only changes the marked values. Uses the official,
-# pinned AWS community modules so the low-level pieces are correct.
+# Reference template: EKS via the pinned AWS community modules. The LLM adapts
+# the "# <ADAPT>" values from platform.json into infra/generated/aws/main.tf.
 
 terraform {
   required_version = ">= 1.5"

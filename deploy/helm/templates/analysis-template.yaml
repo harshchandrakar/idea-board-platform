@@ -1,12 +1,7 @@
 {{- if .Values.rollout.enabled }}
-# The canary's gate — scoped to ONLY the new (canary) pods via their
-# rollouts-pod-template-hash, so a healthy canary is never blamed for 5xx coming
-# from the stable version, a leftover pod, or a previous test still in the rate
-# window. Argo passes the canary hash in as the `canary-hash` arg.
-#
-# Requires Prometheus to keep pod labels (label_map of __meta_kubernetes_pod_label_*),
-# which the default prometheus-community chart does. The metric http_requests_total
-# comes from the backend's /metrics (prometheus-fastapi-instrumentator).
+# Success-rate gate scoped to the canary pods only (via rollouts_pod_template_hash),
+# so the canary isn't blamed for 5xx from the stable/leftover pods. Needs Prometheus
+# to keep pod labels (default in the prometheus-community chart).
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -14,13 +9,13 @@ metadata:
   labels: {{- include "idea.labels" . | nindent 4 }}
 spec:
   args:
-    - name: canary-hash          # pod-template-hash of the NEW ReplicaSet
+    - name: canary-hash
   metrics:
     - name: success-rate
-      initialDelay: 30s          # warm-up: let the canary pod start + connect to the DB
+      initialDelay: 30s          # warm-up before measuring
       interval: 20s
-      count: 4                   # sample 4 times
-      failureLimit: 2            # tolerate a couple of transient blips before aborting
+      count: 4
+      failureLimit: 2
       successCondition: "result >= {{ .Values.rollout.successThreshold }}"
       provider:
         prometheus:

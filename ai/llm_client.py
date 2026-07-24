@@ -95,8 +95,6 @@ def ask_json(client: LLMClient, prompt: str, fallback: dict) -> dict:
             if raw.startswith("json"):
                 raw = raw[4:]
         return json.loads(raw.strip())
-    except Exception as e:  # noqa: BLE001 - deliberately broad; we must not crash
-        # stderr, so diagnostics never pollute stdout that a caller may capture
-        # (e.g. `config=$(python -m ai.propose_config ...)` in CI).
+    except Exception as e:  # never crash on a bad/rate-limited response
         print(f"[ai] falling back (reason: {e})", file=sys.stderr)
         return dict(fallback)

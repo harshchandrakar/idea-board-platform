@@ -1,15 +1,8 @@
-"""AI-assisted PREVIEW command generation from a plain-English PR comment.
+"""Map a plain-English PR comment to ONE allowlisted preview command.
 
-A reviewer types e.g. `/ops give me a preview` or `/ops tear it down` on a PR.
-An LLM maps that intent to EXACTLY ONE command on a small allowlist — and every
-command is scoped to an ISOLATED preview release/namespace (`idea-pr-<number>`).
-
-Production safety is structural: the allowlist contains NO production action
-(no prod deploy, rollback, or scale), and every generated command targets the
-PR-scoped namespace only — it can never touch the production release (`idea`).
-
-CLI (used by .github/workflows/pr-command.yml):
-    PR_NUMBER=42 python -m ai.command_router "spin up a preview"
+The allowlist has no production action and every command targets the PR-scoped
+namespace (idea-pr-<n>), so it can never touch production.
+Usage: PR_NUMBER=42 python -m ai.command_router "spin up a preview"
 """
 from __future__ import annotations
 
@@ -29,6 +22,7 @@ ALLOWED_COMMANDS = {
     "deploy-preview": "Deploy an isolated preview of THIS PR (dev only) and return its link",
     "preview-status": "Show this PR's preview status",
     "preview-down": "Tear down this PR's preview",
+    "summarize": "AI summary of the changes in THIS PR (read-only)",
     "help": "List the available commands",
 }
 
@@ -36,6 +30,8 @@ ALLOWED_COMMANDS = {
 def rule_based_route(text: str) -> dict:
     """Deterministic fallback — works with no model."""
     t = (text or "").lower()
+    if any(w in t for w in ("summar", "explain", "what changed", "diff", "describe")):
+        return {"command": "summarize", "reason": "change summary requested", "source": "fallback"}
     if any(w in t for w in ("down", "tear", "destroy", "remove", "delete", "stop", "clean")):
         return {"command": "preview-down", "reason": "teardown requested", "source": "fallback"}
     if any(w in t for w in ("status", "health", "state", "how is", "what's")):
@@ -80,6 +76,8 @@ def generate_commands(decision: dict, pr: str | int = "0") -> list[str]:
         return [f"kubectl get pods -n {rel}", f"helm status {rel} -n {rel}"]
     if cmd == "preview-down":
         return [f"helm uninstall {rel} -n {rel}", f"kubectl delete namespace {rel}"]
+    if cmd == "summarize":
+        return ["git diff origin/main...HEAD | python -m ai.summarize"]
     return ["# available: " + ", ".join(ALLOWED_COMMANDS)]
 
 

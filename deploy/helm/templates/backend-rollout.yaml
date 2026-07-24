@@ -1,9 +1,6 @@
 {{- if .Values.rollout.enabled }}
-# The backend as an Argo Rollout: a REAL progressive canary. On each new image,
-# Argo shifts traffic 20% -> 50% -> 100%, running a Prometheus success-rate
-# analysis between steps. If the analysis fails (error rate climbs), Argo aborts
-# and rolls back to the previous version automatically — no traffic left on the
-# bad version. This replaces the plain Deployment when rollout.enabled = true.
+# Backend as an Argo Rollout: progressive canary (20% -> 50% -> 100%) gated by a
+# Prometheus success-rate analysis. Replaces the plain Deployment.
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -11,10 +8,7 @@ metadata:
   labels: {{- include "idea.labels" . | nindent 4 }}
 spec:
   {{- if not .Values.autoscaling.enabled }}
-  # Only set replicas when NOT autoscaling. With the HPA (or a cluster autoscaler
-  # like vpa-recommender) owning .spec.replicas, Helm must NOT also manage it or
-  # server-side apply fails with a field-ownership conflict.
-  replicas: {{ .Values.rollout.replicas }}
+  replicas: {{ .Values.rollout.replicas }}   # omitted when the HPA owns replicas
   {{- end }}
   selector:
     matchLabels: { app: backend }
@@ -42,9 +36,7 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
   strategy:
-    canary:
-      # No service mesh needed: Argo approximates the weight by pod count, and the
-      # backend Service load-balances across stable + canary pods.
+    canary:                     # weight is by pod count; the Service spans both sets
       steps:
         - setWeight: 20
         - pause: { duration: {{ .Values.rollout.stepPauseSeconds }} }
@@ -52,7 +44,7 @@ spec:
             templates:
               - templateName: backend-success-rate
             args:
-              - name: canary-hash            # scope the metric to the new pods only
+              - name: canary-hash   # scope the metric to the new pods only
                 valueFrom:
                   podTemplateHashValue: Latest
         - setWeight: 50
@@ -61,7 +53,7 @@ spec:
             templates:
               - templateName: backend-success-rate
             args:
-              - name: canary-hash            # scope the metric to the new pods only
+              - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
         - setWeight: 100

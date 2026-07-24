@@ -1,8 +1,5 @@
 {{- if .Values.autoscaling.enabled }}
-# HorizontalPodAutoscaler — scales app copies (pods) with traffic.
-# Kubernetes watches average CPU across the pods and adds copies when it climbs
-# past the target, removing them when traffic falls. This is the "scale as per
-# traffic" behaviour: automatic, continuous, and bounded by min/max.
+# HPA — scales backend + frontend pods on average CPU, between min/max.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

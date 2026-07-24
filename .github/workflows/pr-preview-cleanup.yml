@@ -1,8 +1,5 @@
 name: PR Preview Cleanup
-# When a PR is merged or closed, delete its isolated preview environment.
-# Deleting the namespace releases EVERYTHING the preview used — pods, the
-# LoadBalancer (public IP), the PersistentVolume (disk), and secrets — so a
-# merged PR never leaves resources billing in the background.
+# On PR close/merge, delete the preview namespace (releases its LB, disk, pods).
 on:
   pull_request:
     types: [closed]   # fires on both merge and plain close

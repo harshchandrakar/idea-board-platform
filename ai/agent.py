@@ -1,11 +1,7 @@
 """The deployment agent: observe -> diagnose -> act -> verify.
 
-- reasons with an LLMClient (the model), but only ever emits data;
-- acts through an Actuator, and only with actions on the allowlist;
-- clamps the model's numbers, gates by autonomy level, retries within a budget,
-  then escalates;
-- falls back to deterministic rules whenever the model is unavailable, so basic
-  self-healing never depends on the model being up.
+Reasons with an LLMClient, acts only through allowlisted Actuator actions,
+clamps numbers, gates by autonomy, and falls back to rules when the model is down.
 """
 from __future__ import annotations
 

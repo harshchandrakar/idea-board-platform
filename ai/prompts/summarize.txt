@@ -1,3 +1,8 @@
-Summarize these code changes for a non-technical reviewer in 3 short bullet points:
+You are reviewing a pull request. Summarize the diff below for a busy reviewer.
 
-{{changes}}
+Write 3-6 short bullet points covering: what changed, why it likely matters, and
+any risk worth watching. Group related file changes. Be concrete and concise; do
+not restate the diff line by line. If the diff is empty, say so.
+
+Diff:
+{{diff}}

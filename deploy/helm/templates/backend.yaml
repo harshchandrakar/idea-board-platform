@@ -1,7 +1,5 @@
 {{- if not .Values.rollout.enabled }}
-# Plain Deployment (default). When rollout.enabled = true, the backend is an Argo
-# Rollout instead (see backend-rollout.yaml) — so this is skipped to avoid two
-# controllers owning the same pods.
+# Plain Deployment (default); replaced by the Rollout when rollout.enabled = true.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -9,7 +7,7 @@ metadata:
   labels: {{- include "idea.labels" . | nindent 4 }}
 spec:
   {{- if not .Values.autoscaling.enabled }}
-  replicas: {{ .Values.replicaCount }}   # static count only when autoscaling is off
+  replicas: {{ .Values.replicaCount }}
   {{- end }}
   selector:
     matchLabels: { app: backend }
@@ -17,7 +15,7 @@ spec:
     metadata:
       labels: { app: backend }
       annotations:
-        prometheus.io/scrape: "true"                          # let Prometheus find /metrics
+        prometheus.io/scrape: "true"
         prometheus.io/port: {{ .Values.service.backendPort | quote }}
         prometheus.io/path: "/metrics"
     spec:
@@ -27,9 +25,7 @@ spec:
           ports:
             - containerPort: {{ .Values.service.backendPort }}
           {{- if .Values.databaseUrl }}
-          env:
-            # Only injected when a real DB URL is provided (e.g. RDS). Left unset,
-            # the backend falls back to a local SQLite file — no database to pay for.
+          env:                          # unset -> backend falls back to SQLite
             - name: DATABASE_URL
               value: {{ .Values.databaseUrl | quote }}
           {{- end }}
@@ -40,15 +36,14 @@ spec:
             periodSeconds: 10
 {{- end }}
 ---
-# Service is always present — it fronts either the Deployment or the Rollout pods
-# (both carry the app: backend label), so nothing else has to change.
+# Fronts either the Deployment or the Rollout (both are app: backend).
 apiVersion: v1
 kind: Service
 metadata:
   name: backend
   {{- if .Values.ingress.gkeBackendConfig }}
   annotations:
-    cloud.google.com/backend-config: '{"default":"backend-hc"}'   # GKE LB health check -> /api/health
+    cloud.google.com/backend-config: '{"default":"backend-hc"}'
   {{- end }}
 spec:
   selector: { app: backend }
