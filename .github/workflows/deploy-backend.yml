@@ -27,7 +27,9 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
-      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,15 +103,19 @@ jobs:
           if [ "${{ inputs.strategy }}" = "canary" ]; then
             # Argo Rollouts drives the progression, so no --wait/--atomic here.
             helm upgrade --install idea deploy/helm -n idea --create-namespace \
+              --reuse-values \
               --set image.backend="$REG/backend:$SHA" \
-              --set image.frontend="$REG/frontend:latest" \
-              --set postgres.password="$DB_PASSWORD" \
+              --set postgres.user="$POSTGRES_USER" \
+              --set postgres.password="$POSTGRES_PASSWORD" \
+              --set postgres.db="$POSTGRES_DB" \
               --set rollout.enabled=true --timeout 5m
           else
             helm upgrade --install idea deploy/helm -n idea --create-namespace \
+              --reuse-values \
               --set image.backend="$REG/backend:$SHA" \
-              --set image.frontend="$REG/frontend:latest" \
-              --set postgres.password="$DB_PASSWORD" \
+              --set postgres.user="$POSTGRES_USER" \
+              --set postgres.password="$POSTGRES_PASSWORD" \
+              --set postgres.db="$POSTGRES_DB" \
               --wait --atomic --timeout 5m
           fi
 

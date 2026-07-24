@@ -17,7 +17,9 @@ jobs:
       id-token: write
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
       PR_NUMBER: ${{ github.event.issue.number }}
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
@@ -101,7 +103,9 @@ jobs:
           helm upgrade --install "$NS" deploy/helm -n "$NS" --create-namespace \
             --set image.backend="$REG/backend:$SHA" \
             --set image.frontend="$REG/frontend:$SHA" \
-            --set postgres.password="$DB_PASSWORD" \
+            --set postgres.user="$POSTGRES_USER" \
+            --set postgres.password="$POSTGRES_PASSWORD" \
+            --set postgres.db="$POSTGRES_DB" \
             --set service.frontendType=LoadBalancer --wait --timeout 8m
           echo "HELM_RC=$?" >> "$GITHUB_ENV"
           set -e
