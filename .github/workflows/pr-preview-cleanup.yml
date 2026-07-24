@@ -18,7 +18,6 @@ jobs:
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/checkout@v4     # needed for scripts/gcp_lb_cleanup.sh
       - name: GCP auth (keyless)
         uses: google-github-actions/auth@v2
         with:
