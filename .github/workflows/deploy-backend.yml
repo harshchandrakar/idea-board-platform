@@ -1,8 +1,8 @@
 name: Deploy backend
-# Ships the backend. Two modes:
-#   progressive_canary = off (default): rolling deploy, readiness-gated + --atomic,
-#     then a kubectl-based AI health check that rolls back with an RCA if broken.
-#   progressive_canary = on: Argo Rollouts shifts traffic 20% -> 50% -> 100% with
+# Ships the backend. strategy input:
+#   rolling (default): rolling deploy, readiness-gated + --atomic, then a
+#     kubectl-based AI health check that rolls back with an RCA if broken.
+#   canary: Argo Rollouts shifts traffic 20% -> 50% -> 100% with
 #     Prometheus success-rate analysis between steps; on abort it auto-rolls-back
 #     and the AI writes the root-cause. Requires Argo Rollouts + Prometheus (CANARY.md).
 on:
@@ -13,11 +13,11 @@ on:
         type: choice
         options: [gcp, aws]
         default: gcp
-      progressive_canary:
-        description: "on = Argo Rollouts progressive canary; off = rolling deploy"
+      strategy:
+        description: "how to ship the backend"
         type: choice
-        options: ["off", "on"]
-        default: "off"
+        options: [rolling, canary]
+        default: rolling
 
 jobs:
   deploy:
@@ -79,7 +79,7 @@ jobs:
 
       # capture the currently-running backend version so the RCA can diff against it
       - name: Record current version (for change-aware RCA)
-        if: ${{ inputs.progressive_canary == 'on' }}
+        if: ${{ inputs.strategy == 'canary' }}
         run: |
           IMG=$(kubectl get rollout backend -n idea -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
           echo "PREV_SHA=${IMG##*:}" >> "$GITHUB_ENV"
@@ -88,7 +88,7 @@ jobs:
       # --- deploy ---
       - name: Helm upgrade (backend)
         run: |
-          if [ "${{ inputs.progressive_canary }}" = "on" ]; then
+          if [ "${{ inputs.strategy }}" = "canary" ]; then
             # Argo Rollouts drives the progression, so no --wait/--atomic here.
             helm upgrade --install idea deploy/helm -n idea --create-namespace \
               --set image.backend="$REG/backend:$SHA" \
@@ -103,7 +103,7 @@ jobs:
 
       # --- PROGRESSIVE CANARY: watch Argo shift traffic; AI RCA on abort ---
       - name: Progressive canary (watch + AI RCA)
-        if: ${{ inputs.progressive_canary == 'on' }}
+        if: ${{ inputs.strategy == 'canary' }}
         run: |
           echo "Watching the canary shift 20% -> 50% -> 100% (Prometheus-gated)..."
           for i in $(seq 1 60); do
@@ -124,7 +124,7 @@ jobs:
 
       # --- ROLLING DEPLOY (default): kubectl health check + AI RCA on failure ---
       - name: AI canary check (rolling deploy)
-        if: ${{ inputs.progressive_canary == 'off' }}
+        if: ${{ inputs.strategy == 'rolling' }}
         run: |
           echo "=== pods ===";      kubectl get pods -n idea -o wide || true
           HEALTHY=1
