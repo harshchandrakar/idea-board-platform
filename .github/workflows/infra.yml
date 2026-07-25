@@ -54,6 +54,25 @@ jobs:
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      # Enable APIs via gcloud BEFORE Terraform. Terraform's google_project_service
+      # can't bootstrap the Cloud Resource Manager API (it needs that same API to
+      # enable anything), so API enablement lives here, out-of-band, not in the .tf.
+      - name: Setup gcloud
+        if: ${{ inputs.cloud == 'gcp' }}
+        uses: google-github-actions/setup-gcloud@v2
+      - name: Enable required GCP APIs
+        if: ${{ inputs.cloud == 'gcp' }}
+        run: |
+          gcloud services enable \
+            cloudresourcemanager.googleapis.com \
+            serviceusage.googleapis.com \
+            compute.googleapis.com \
+            container.googleapis.com \
+            servicenetworking.googleapis.com \
+            sqladmin.googleapis.com \
+            --project="$GOOGLE_CLOUD_PROJECT"
+          echo "Waiting for API enablement to propagate..."
+          sleep 60
       - name: AWS auth
         if: ${{ inputs.cloud == 'aws' }}
         uses: aws-actions/configure-aws-credentials@v4

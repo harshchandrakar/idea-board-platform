@@ -84,7 +84,6 @@ def test_allowlist_allows_managed_db_resources():
     resource "google_sql_user" "prod" { name = "idea" }
     resource "google_compute_global_address" "private_ip_range" { name = "x" }
     resource "google_service_networking_connection" "private_vpc_connection" { network = "x" }
-    resource "google_project_service" "sqladmin" { service = "sqladmin.googleapis.com" }
     '''
     assert iac.check_allowlist(gcp_tf, gcp_allowed) == []
 

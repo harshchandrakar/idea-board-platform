@@ -8,10 +8,6 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 5.0"
     }
-    time = {
-      source  = "hashicorp/time"
-      version = "~> 0.11"
-    }
   }
   backend "gcs" {} # state bucket supplied at `terraform init`
 }
@@ -75,33 +71,6 @@ resource "google_container_node_pool" "primary_nodes" {
   }
 }
 
-resource "google_project_service" "cloudresourcemanager" {
-  service            = "cloudresourcemanager.googleapis.com"
-  disable_on_destroy = false
-}
-
-resource "time_sleep" "wait_for_cloudresourcemanager" {
-  create_duration = "60s"
-  depends_on      = [google_project_service.cloudresourcemanager]
-}
-
-resource "google_project_service" "servicenetworking" {
-  service            = "servicenetworking.googleapis.com"
-  disable_on_destroy = false
-  depends_on         = [time_sleep.wait_for_cloudresourcemanager]
-}
-
-resource "google_project_service" "sqladmin" {
-  service            = "sqladmin.googleapis.com"
-  disable_on_destroy = false
-  depends_on         = [time_sleep.wait_for_cloudresourcemanager]
-}
-
-resource "time_sleep" "wait_for_apis" {
-  create_duration = "30s"
-  depends_on      = [google_project_service.servicenetworking, google_project_service.sqladmin]
-}
-
 resource "google_compute_global_address" "private_ip_range" {
   name          = "idea-board-sql-range"
   purpose       = "VPC_PEERING"
@@ -114,7 +83,6 @@ resource "google_service_networking_connection" "private_vpc_connection" {
   network                 = google_compute_network.vpc.id
   service                 = "servicenetworking.googleapis.com"
   reserved_peering_ranges = [google_compute_global_address.private_ip_range.name]
-  depends_on              = [time_sleep.wait_for_apis]
 }
 
 variable "postgres_user" {
@@ -158,7 +126,7 @@ resource "google_sql_database_instance" "prod" {
     }
   }
 
-  depends_on = [google_service_networking_connection.private_vpc_connection, time_sleep.wait_for_apis]
+  depends_on = [google_service_networking_connection.private_vpc_connection]
 }
 
 resource "google_sql_database_instance" "dev" {
@@ -183,7 +151,7 @@ resource "google_sql_database_instance" "dev" {
     }
   }
 
-  depends_on = [google_service_networking_connection.private_vpc_connection, time_sleep.wait_for_apis]
+  depends_on = [google_service_networking_connection.private_vpc_connection]
 }
 
 resource "google_sql_database" "prod" {

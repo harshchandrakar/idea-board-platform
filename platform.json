@@ -44,9 +44,8 @@
       "allowed_resources": [
         "google_compute_network", "google_compute_subnetwork",
         "google_container_cluster", "google_container_node_pool",
-        "google_project_service", "google_compute_global_address",
-        "google_service_networking_connection", "google_sql_database_instance",
-        "google_sql_database", "google_sql_user", "time_sleep"
+        "google_compute_global_address", "google_service_networking_connection",
+        "google_sql_database_instance", "google_sql_database", "google_sql_user"
       ]
     }
   },
