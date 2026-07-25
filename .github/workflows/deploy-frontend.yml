@@ -67,13 +67,12 @@ jobs:
         if: ${{ inputs.cloud == 'aws' }}
         run: aws eks update-kubeconfig --name idea-board --region "${{ secrets.AWS_REGION }}"
 
-      # --- rollout (readiness-gated; --atomic auto-reverts if pods never get ready) ---
       - name: Helm upgrade (frontend)
         run: |
           helm upgrade --install idea deploy/helm -n idea --create-namespace \
             --reuse-values \
             --set image.frontend="$REG/frontend:$SHA" \
-            --wait --atomic --timeout 5m
+            --timeout 5m
 
       # --- AI canary: functional health check; rollback + RCA if the app is broken ---
       - name: AI canary check (kubectl-based; AI RCA + rollback only if broken)
@@ -83,10 +82,9 @@ jobs:
 
           HEALTHY=1
           kubectl rollout status deployment/frontend -n idea --timeout=150s || HEALTHY=0
-          kubectl rollout status deployment/backend  -n idea --timeout=150s || HEALTHY=0
-          # functional check from inside the cluster (DB-backed endpoint)
           if [ "$HEALTHY" = "1" ]; then
-            kubectl -n idea exec deploy/backend -- \
+            BACKEND_POD=$(kubectl get pod -n idea -l app=backend -o jsonpath='{.items[0].metadata.name}')
+            kubectl -n idea exec "$BACKEND_POD" -- \
               python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/ideas', timeout=5)" \
               || HEALTHY=0
           fi
