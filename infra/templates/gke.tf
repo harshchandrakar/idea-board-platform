@@ -8,6 +8,10 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 5.0"
     }
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.11"
+    }
   }
   backend "gcs" {} # state bucket supplied at `terraform init`
 }
@@ -71,28 +75,33 @@ resource "google_container_node_pool" "primary_nodes" {
   }
 }
 
-# --- Managed Postgres: one "prod" instance for the real app, one "dev" instance
-# shared by every /ops PR preview. Neither is a pod — both live outside the
-# cluster, so `terraform destroy`-ing the cluster no longer destroys the data.
-
 resource "google_project_service" "cloudresourcemanager" {
   service            = "cloudresourcemanager.googleapis.com"
   disable_on_destroy = false
 }
 
+resource "time_sleep" "wait_for_cloudresourcemanager" {
+  create_duration = "60s"
+  depends_on      = [google_project_service.cloudresourcemanager]
+}
+
 resource "google_project_service" "servicenetworking" {
   service            = "servicenetworking.googleapis.com"
   disable_on_destroy = false
-  depends_on         = [google_project_service.cloudresourcemanager]
+  depends_on         = [time_sleep.wait_for_cloudresourcemanager]
 }
 
 resource "google_project_service" "sqladmin" {
   service            = "sqladmin.googleapis.com"
   disable_on_destroy = false
-  depends_on         = [google_project_service.cloudresourcemanager]
+  depends_on         = [time_sleep.wait_for_cloudresourcemanager]
 }
 
-# Private IP range for VPC peering so Cloud SQL never gets a public address.
+resource "time_sleep" "wait_for_apis" {
+  create_duration = "30s"
+  depends_on      = [google_project_service.servicenetworking, google_project_service.sqladmin]
+}
+
 resource "google_compute_global_address" "private_ip_range" {
   name          = "idea-board-sql-range"
   purpose       = "VPC_PEERING"
@@ -105,7 +114,7 @@ resource "google_service_networking_connection" "private_vpc_connection" {
   network                 = google_compute_network.vpc.id
   service                 = "servicenetworking.googleapis.com"
   reserved_peering_ranges = [google_compute_global_address.private_ip_range.name]
-  depends_on              = [google_project_service.servicenetworking, google_project_service.cloudresourcemanager]
+  depends_on              = [time_sleep.wait_for_apis]
 }
 
 variable "postgres_user" {
@@ -131,30 +140,27 @@ resource "google_sql_database_instance" "prod" {
   name                = "idea-board-prod-db"
   database_version    = "POSTGRES_16"
   region              = "asia-south1" # <ADAPT: region>
-  deletion_protection = false         # case-study project; flip to true for real prod
+  deletion_protection = false
 
   settings {
     tier              = "db-f1-micro" # <ADAPT: db_tier>
-    availability_type = "ZONAL"       # single-zone, cheapest (no HA standby)
+    availability_type = "ZONAL"
     disk_size         = 10
     disk_autoresize   = false
 
     backup_configuration {
-      enabled = true # minimal-cost default retention; tune via backup_retention_settings if needed
+      enabled = true
     }
 
     ip_configuration {
-      ipv4_enabled    = false # never a public IP — policy.rego denies it anyway
+      ipv4_enabled    = false
       private_network = google_compute_network.vpc.id
     }
   }
 
-  depends_on = [google_service_networking_connection.private_vpc_connection]
+  depends_on = [google_service_networking_connection.private_vpc_connection, time_sleep.wait_for_apis]
 }
 
-# Dev is intentionally NOT adapted by db_tier — it's one shared, low-stakes
-# instance for every PR preview, always the cheapest tier regardless of
-# environment sizing. Only "prod" above scales with platform.json's sizing intent.
 resource "google_sql_database_instance" "dev" {
   name                = "idea-board-dev-db"
   database_version    = "POSTGRES_16"
@@ -177,7 +183,7 @@ resource "google_sql_database_instance" "dev" {
     }
   }
 
-  depends_on = [google_service_networking_connection.private_vpc_connection]
+  depends_on = [google_service_networking_connection.private_vpc_connection, time_sleep.wait_for_apis]
 }
 
 resource "google_sql_database" "prod" {

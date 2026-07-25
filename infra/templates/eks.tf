@@ -71,10 +71,6 @@ output "update_kubeconfig_command" {
   value = "aws eks update-kubeconfig --name ${module.eks.cluster_name} --region ap-south-1"
 }
 
-# --- Managed Postgres: one "prod" instance for the real app, one "dev" instance
-# shared by every /ops PR preview. Neither is a pod — both live outside the
-# cluster, so `terraform destroy`-ing the cluster no longer destroys the data.
-
 variable "postgres_user" {
   type = string
 }
@@ -135,17 +131,14 @@ resource "aws_db_instance" "prod" {
   db_subnet_group_name    = aws_db_subnet_group.db.name
   vpc_security_group_ids  = [aws_security_group.db.id]
   publicly_accessible     = false
-  multi_az                = false # single-AZ, cheapest — no HA standby
+  multi_az                = false
   backup_retention_period = 1
-  skip_final_snapshot     = true  # case-study project; set false + deletion_protection=true for real prod
+  skip_final_snapshot     = true
   deletion_protection     = false
 
   tags = { env = "managed", managed-by = "terraform" }
 }
 
-# Dev is intentionally NOT adapted by db_tier — it's one shared, low-stakes
-# instance for every PR preview, always the cheapest tier regardless of
-# environment sizing. Only "prod" above scales with platform.json's sizing intent.
 resource "aws_db_instance" "dev" {
   identifier              = "idea-board-dev-db"
   engine                  = "postgres"
