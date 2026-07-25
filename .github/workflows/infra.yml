@@ -49,11 +49,17 @@ jobs:
 
       # --- cloud auth (only the matching one runs) ---
       - name: GCP auth (keyless)
+        id: gcp_auth
         if: ${{ inputs.cloud == 'gcp' }}
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          # Also mint a plain OAuth access token. google_service_networking_connection's
+          # operation-polling fails ("invalid authentication credentials") with the
+          # default WIF credentials-file auth; the provider uses GOOGLE_OAUTH_ACCESS_TOKEN
+          # (set on the Terraform step below) consistently and avoids that path.
+          token_format: 'access_token'
       # Enable APIs via gcloud BEFORE Terraform. Terraform's google_project_service
       # can't bootstrap the Cloud Resource Manager API (it needs that same API to
       # enable anything), so API enablement lives here, out-of-band, not in the .tf.
@@ -98,6 +104,9 @@ jobs:
       # --- gauntlet + apply, or destroy ---
       - name: Terraform ${{ inputs.action }}
         working-directory: infra/generated/${{ inputs.cloud }}
+        env:
+          # Empty for AWS (step skipped) — harmless, the aws provider ignores it.
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
         run: |
           set -e
           VAR="-var=postgres_user=$POSTGRES_USER -var=postgres_password=$POSTGRES_PASSWORD -var=postgres_db=$POSTGRES_DB"
