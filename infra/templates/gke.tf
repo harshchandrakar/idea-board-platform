@@ -75,14 +75,21 @@ resource "google_container_node_pool" "primary_nodes" {
 # shared by every /ops PR preview. Neither is a pod — both live outside the
 # cluster, so `terraform destroy`-ing the cluster no longer destroys the data.
 
+resource "google_project_service" "cloudresourcemanager" {
+  service            = "cloudresourcemanager.googleapis.com"
+  disable_on_destroy = false
+}
+
 resource "google_project_service" "servicenetworking" {
   service            = "servicenetworking.googleapis.com"
   disable_on_destroy = false
+  depends_on         = [google_project_service.cloudresourcemanager]
 }
 
 resource "google_project_service" "sqladmin" {
   service            = "sqladmin.googleapis.com"
   disable_on_destroy = false
+  depends_on         = [google_project_service.cloudresourcemanager]
 }
 
 # Private IP range for VPC peering so Cloud SQL never gets a public address.
@@ -98,7 +105,7 @@ resource "google_service_networking_connection" "private_vpc_connection" {
   network                 = google_compute_network.vpc.id
   service                 = "servicenetworking.googleapis.com"
   reserved_peering_ranges = [google_compute_global_address.private_ip_range.name]
-  depends_on              = [google_project_service.servicenetworking]
+  depends_on              = [google_project_service.servicenetworking, google_project_service.cloudresourcemanager]
 }
 
 variable "postgres_user" {

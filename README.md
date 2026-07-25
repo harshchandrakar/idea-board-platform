@@ -276,8 +276,11 @@ Five pipelines in `.github/workflows/`, each doing one job:
 
 - **`infra.yml` — provision the cluster.** Inputs: `cloud` (gcp/aws), `action`
   (apply/destroy). Regenerates the `.tf` from `platform.json`, runs the safety gauntlet
-  (section 7), then applies or destroys. On GCP apply it also installs the canary add-ons
-  (Argo Rollouts + Prometheus). Because it regenerates every run, apply and destroy always
+  (section 7), then applies or destroys — including the prod + dev managed Postgres
+  instances (see §8.1). On GCP apply it also installs the canary add-ons (Argo Rollouts +
+  Prometheus). Right after apply, it writes the prod DB's connection info into the cluster
+  as a Secret and the dev DB's host into a ConfigMap, so `deploy-backend.yml`/`pr-command.yml`
+  never need their own copy of it. Because it regenerates every run, apply and destroy always
   match the current spec.
 
 - **`deploy-backend.yml` — ship the backend.** Builds the image → GHCR → Helm upgrade. The
@@ -320,16 +323,61 @@ hand-edit files under `infra/generated/` — they're overwritten on the next run
 
 ## 8. Deploy to a cloud
 
+### 8.1 Managed Postgres — what gets provisioned
+
+Postgres is **not** an in-cluster pod for real deploys or previews — that would tie the
+database's lifecycle to the cluster's (destroying the cluster would destroy the data). The
+**Infra** workflow provisions two managed instances per cloud (Cloud SQL / RDS), both
+private-network-only, cheapest viable tier by default:
+
+- **`prod`** — used by the real app (`deploy-backend.yml`'s `idea` namespace). Its tier
+  scales with `platform.json`'s sizing intent (`size_map.db`, same mechanism as node sizing)
+  — bump it there when you outgrow the free/cheap tier.
+- **`dev`** — one shared, always-on instance every `/ops deploy-preview` connects to.
+  Deliberately fixed to the cheapest tier always, regardless of environment — it's low-stakes,
+  shared preview data, not something that should scale with a "production" run of Infra.
+
+No manual wiring needed: right after `terraform apply`, the Infra workflow writes the prod
+DB's connection info straight into the cluster as `Secret idea-external-db` (namespace
+`idea`), and the dev DB's host/port into `ConfigMap dev-db-connection` (same namespace).
+`deploy-backend.yml` reads the Secret directly; `pr-command.yml` reads the ConfigMap and
+creates a per-PR-namespace `Secret idea-external-db-dev` automatically on every
+`deploy-preview` — no human ever copies a connection string anywhere.
+
+### 8.2 Steps
+
+0. **Check IAM permissions** before the first run — this is new territory beyond what
+   GKE/EKS provisioning alone needed:
+   - **GCP** service account: `roles/cloudsql.admin`, `roles/servicenetworking.networksAdmin`
+     (for the DB's private-IP VPC peering), `roles/serviceusage.serviceUsageAdmin` (Terraform
+     enables the Cloud SQL + Service Networking APIs itself).
+   - **AWS** IAM user/role: RDS permissions (create/describe/modify DB instances, subnet
+     groups) alongside whatever it already has for EKS/VPC.
 1. **Store secrets** in GitHub Actions: cloud credentials (keyless preferred), a Terraform
    remote-state bucket name, `GEMINI_API_KEY`, `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`
-   (the in-cluster Postgres credentials — never committed; injected into the `idea-db` Secret
-   at deploy time), and optionally `LANGSMITH_API_KEY`/`LANGSMITH_PROJECT` for tracing. See
+   (the master credentials for **both** managed DB instances — never committed), and
+   optionally `LANGSMITH_API_KEY`/`LANGSMITH_PROJECT` for tracing. See
    [§9 Environment variables](#9-environment-variables) for the full list and exactly which
-   workflow consumes each one.
-2. **Provision** — run the **Infra** workflow with `cloud` and `action=apply`.
-3. **Deploy** — run **Deploy backend** and **Deploy frontend**; the frontend workflow prints
+   workflow consumes each one. No new secret is needed for the DB wiring above.
+2. **If you already have a live deployment with real in-cluster Postgres data**, back it up
+   (`pg_dump`) first — the next `deploy-backend.yml` run prunes the old in-cluster Postgres
+   (pod + PVC + disk) the moment it switches to the managed DB. Skip this for throwaway/demo data.
+3. **Provision** — run the **Infra** workflow with `cloud` and `action=apply`. This creates
+   the cluster *and* both managed DB instances, and writes the Secret/ConfigMap above.
+4. **Deploy** — run **Deploy backend** and **Deploy frontend**; the frontend workflow prints
    the public URL once the load balancer is ready.
-4. **Tear down** — run **Infra** with `action=destroy` when finished.
+5. **Verify** it's actually using the managed DB, not falling back to SQLite:
+   ```bash
+   kubectl get secret idea-external-db -n idea
+   kubectl get configmap dev-db-connection -n idea
+   kubectl logs deploy/backend -n idea --tail=50
+   ```
+   Then add an idea through the UI and confirm it survives a fresh `deploy-backend.yml` run.
+6. **Test previews** — comment `/ops deploy it` on any open PR; it builds against the shared
+   dev DB automatically, no extra setup.
+7. **Tear down** — run **Infra** with `action=destroy` when finished. This removes the
+   cluster *and both managed DB instances* (neither is deletion-protected, deliberately, for
+   a clean case-study teardown).
 
 **Add a cloud** = add one block under `providers` in `platform.json` plus a reference
 template it can adapt. No `.tf` written by hand.
@@ -367,8 +415,12 @@ kubectl argo rollouts get rollout backend -n idea --watch
 - **GKE** — zonal cluster (free control-plane tier) + small autoscaling nodes. Cheap;
   covered by the trial credit.
 - **EKS** — control plane (~$73/mo) + NAT (~$32/mo) + nodes. Not free.
+- **Managed Postgres (both clouds, two instances: prod + dev)** — cheapest tier, single-zone/AZ:
+  ~$9–10/mo per Cloud SQL instance (~$20/mo total), ~$13–15/mo per RDS instance (~$30/mo
+  total) — or **$0 for the first 12 months** on a fresh AWS account (RDS free tier covers
+  750 hrs/mo of `db.t4g.micro` + 20GB, exactly this setup).
 
-Always `destroy` when done testing.
+Always `destroy` when done testing — it takes the DB instances with it.
 
 ---
 
