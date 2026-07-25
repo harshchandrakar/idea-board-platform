@@ -11,6 +11,8 @@ Change these values:
 - node machine/instance type -> {{machine_type}}
 - node autoscaling min       -> {{min_nodes}}
 - node autoscaling max       -> {{max_nodes}}
+- managed database tier/instance class (marked "# <ADAPT: db_tier>" — NOT the
+  same value as node machine/instance type above, do not mix them up) -> {{db_tier}}
 
 Remove the "# <ADAPT: ...>" marker comments from your output.
 

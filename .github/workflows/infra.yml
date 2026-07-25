@@ -30,6 +30,9 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
+      POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -78,8 +81,8 @@ jobs:
         working-directory: infra/generated/${{ inputs.cloud }}
         run: |
           set -e
-          VAR=""
-          [ "${{ inputs.cloud }}" = "gcp" ] && VAR="-var=project_id=${GOOGLE_CLOUD_PROJECT}"
+          VAR="-var=postgres_user=$POSTGRES_USER -var=postgres_password=$POSTGRES_PASSWORD -var=postgres_db=$POSTGRES_DB"
+          [ "${{ inputs.cloud }}" = "gcp" ] && VAR="$VAR -var=project_id=${GOOGLE_CLOUD_PROJECT}"
           terraform fmt
           if [ "${{ inputs.action }}" = "destroy" ]; then
             # First pass removes node pool + cluster + subnet, then usually fails on
@@ -99,16 +102,47 @@ jobs:
           terraform apply -auto-approve plan.bin
           terraform output
 
-      # --- install cluster add-ons the canary needs (GKE apply only) ---
-      - name: GKE credentials (for add-ons)
+      # --- cluster access after apply (both clouds — needed to write the DB
+      # Secret/ConfigMap below; GKE credentials also feed the GCP-only add-ons) ---
+      - name: GKE credentials
         if: ${{ inputs.cloud == 'gcp' && inputs.action == 'apply' }}
         uses: google-github-actions/get-gke-credentials@v2
         with:
           cluster_name: idea-board
           location: asia-south1-a
+      - name: EKS credentials
+        if: ${{ inputs.cloud == 'aws' && inputs.action == 'apply' }}
+        run: aws eks update-kubeconfig --name idea-board --region "${{ secrets.AWS_REGION }}"
+
+      # --- install cluster add-ons the canary needs (GKE apply only — AWS canary
+      # add-on installation isn't implemented yet, unrelated to this change) ---
       - name: Setup Helm
         if: ${{ inputs.cloud == 'gcp' && inputs.action == 'apply' }}
         uses: azure/setup-helm@v4
       - name: Install canary add-ons (Argo Rollouts + Prometheus)
         if: ${{ inputs.cloud == 'gcp' && inputs.action == 'apply' }}
         run: bash scripts/install_canary_addons.sh
+
+      # --- wire the managed DBs into the cluster: a Secret for prod (read
+      # directly by deploy-backend.yml's release) and a ConfigMap for dev (read
+      # by pr-command.yml at preview-deploy time — no manual step, no new
+      # GitHub secret; both workflows already reach this same cluster). ---
+      - name: Publish DB connection info to the cluster
+        if: ${{ inputs.action == 'apply' }}
+        working-directory: infra/generated/${{ inputs.cloud }}
+        run: |
+          set -e
+          PROD_HOST=$(terraform output -raw prod_db_host)
+          PROD_PORT=$(terraform output -raw prod_db_port)
+          DEV_HOST=$(terraform output -raw dev_db_host)
+          DEV_PORT=$(terraform output -raw dev_db_port)
+
+          DATABASE_URL="postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PROD_HOST}:${PROD_PORT}/${POSTGRES_DB}"
+
+          kubectl create namespace idea --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic idea-external-db \
+            --from-literal=DATABASE_URL="$DATABASE_URL" \
+            -n idea --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap dev-db-connection \
+            --from-literal=host="$DEV_HOST" --from-literal=port="$DEV_PORT" \
+            -n idea --dry-run=client -o yaml | kubectl apply -f -

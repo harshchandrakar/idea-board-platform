@@ -8,10 +8,12 @@ service:
   frontendPort: 80
   frontendType: ClusterIP  # previews override to LoadBalancer
 
-# In-cluster shared Postgres. Set enabled: false to use Cloud SQL/RDS instead.
-# The chart builds DATABASE_URL into the idea-db Secret; the backend reads it via
-# secretKeyRef (never an inline plaintext value). Supply the password at deploy
-# time, e.g. --set postgres.password=$DB_PASSWORD (from a CI secret) — never commit it.
+# In-cluster Postgres pod — kept as a fallback for standalone/local chart use.
+# Every CI workflow (deploy-backend.yml, pr-command.yml) now sets enabled: false
+# and points externalDatabaseSecret at a managed Cloud SQL/RDS instance instead
+# (see infra/templates/{gke,eks}.tf) — a Postgres pod's lifecycle is tied to the
+# cluster's, so `terraform destroy` would take the data with it. The chart still
+# defaults to enabled: true so `helm install` works standalone with zero other setup.
 postgres:
   enabled: true
   image: postgres:16-alpine
@@ -24,7 +26,9 @@ postgres:
     limits:   { cpu: 500m, memory: 256Mi }
 
 # For an external managed DB (postgres.enabled=false): name a pre-existing Secret
-# that holds a DATABASE_URL key. Leave empty to fall back to SQLite.
+# that holds a DATABASE_URL key — idea-external-db for the real app, or
+# idea-external-db-dev for /ops previews (both created by infra.yml/pr-command.yml).
+# Leave both this and postgres.enabled at their defaults to fall back to SQLite.
 externalDatabaseSecret: ""
 
 # HPA — scales pods on CPU (needs the resource requests below).

@@ -2,7 +2,7 @@
 make LLM-written infra safe (the parts that don't need cloud tools).
 
 The full gauntlet also runs `terraform fmt/validate/plan` and `conftest` in CI
-(see .github/workflows/deploy.yml). The checks here — allowlist, contract
+(see .github/workflows/infra.yml). The checks here — allowlist, contract
 outputs, and non-destructive plan — are pure Python and fully unit-tested.
 """
 from __future__ import annotations
@@ -48,6 +48,7 @@ def build_brief(spec: dict, provider: str, environment: str) -> str:
     p = spec["providers"][provider]
     sizing = sizing_for(spec, environment)
     machine_type = p["size_map"]["node"][sizing["node_size"]]
+    db_tier = p["size_map"]["db"][sizing["db_size"]]
     return render(
         "iac_generate",
         provider=provider,
@@ -55,6 +56,7 @@ def build_brief(spec: dict, provider: str, environment: str) -> str:
         region=p["region"],
         zone=p.get("zone", f"{p['region']}-a"),
         machine_type=machine_type,
+        db_tier=db_tier,
         min_nodes=sizing["min_nodes"],
         max_nodes=sizing["max_nodes"],
         allowed_resources=p["allowed_resources"],
@@ -157,7 +159,8 @@ def main() -> int:
         path = generate(spec, args.provider, args.env)
         tf = open(path, encoding="utf-8").read()
         allowed = spec["providers"][args.provider]["allowed_resources"]
-        problems = check_allowlist(tf, allowed) + [f"missing output {m}" for m in check_contract(tf)]
+        required = spec.get("contract", {}).get("required_outputs", REQUIRED_OUTPUTS)
+        problems = check_allowlist(tf, allowed) + [f"missing output {m}" for m in check_contract(tf, required)]
         if problems:
             print("[iac] generation rejected:", problems)
             return 1

@@ -18,25 +18,35 @@
     "high-availability": { "node_size": "medium", "db_size": "medium", "replicas": 3, "min_nodes": 3, "max_nodes": 6 }
   },
 
-  "contract": { "required_outputs": ["cluster_name"] },
+  "contract": { "required_outputs": ["cluster_name", "prod_db_host", "prod_db_port", "dev_db_host", "dev_db_port"] },
 
   "providers": {
     "aws": {
       "region":  "ap-south-1",
       "reference": "infra/templates/eks.tf",
-      "size_map": { "node": { "small": "t3.small", "medium": "t3.large" } },
+      "size_map": {
+        "node": { "small": "t3.small", "medium": "t3.large" },
+        "db":   { "small": "db.t4g.micro", "medium": "db.t4g.medium" }
+      },
       "allowed_resources": [
-        "aws_availability_zones", "module.vpc", "module.eks"
+        "aws_availability_zones", "module.vpc", "module.eks",
+        "aws_db_subnet_group", "aws_security_group", "aws_db_instance"
       ]
     },
     "gcp": {
       "region":  "asia-south1",
       "zone":    "asia-south1-a",
       "reference": "infra/templates/gke.tf",
-      "size_map": { "node": { "small": "e2-small", "medium": "e2-standard-4" } },
+      "size_map": {
+        "node": { "small": "e2-small", "medium": "e2-standard-4" },
+        "db":   { "small": "db-f1-micro", "medium": "db-n1-standard-1" }
+      },
       "allowed_resources": [
         "google_compute_network", "google_compute_subnetwork",
-        "google_container_cluster", "google_container_node_pool"
+        "google_container_cluster", "google_container_node_pool",
+        "google_project_service", "google_compute_global_address",
+        "google_service_networking_connection", "google_sql_database_instance",
+        "google_sql_database", "google_sql_user"
       ]
     }
   },
@@ -46,7 +56,7 @@
     "max_node_count": 6,
     "db_must_be_private": true,
     "require_tags": ["env", "managed-by"],
-    "protect_from_destroy": []
+    "protect_from_destroy": ["google_sql_database_instance", "aws_db_instance"]
   },
 
   "agent": {

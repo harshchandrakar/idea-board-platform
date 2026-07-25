@@ -19,7 +19,6 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
       POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-      POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
       PR_NUMBER: ${{ github.event.issue.number }}
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
@@ -94,6 +93,23 @@ jobs:
         run: |
           docker build -t "$REG/backend:$SHA"  app/backend  && docker push "$REG/backend:$SHA"
           docker build -t "$REG/frontend:$SHA" app/frontend && docker push "$REG/frontend:$SHA"
+      - name: Point this preview at the shared dev DB
+        if: ${{ env.COMMAND == 'deploy-preview' }}
+        run: |
+          set -e
+          NS="idea-pr-${PR_NUMBER}"
+          DEV_HOST=$(kubectl get configmap dev-db-connection -n idea -o jsonpath='{.data.host}') || {
+            echo "::error::dev-db-connection ConfigMap not found in namespace idea — run the Infra workflow (apply) first to provision the shared dev database." >&2
+            exit 1
+          }
+          DEV_PORT=$(kubectl get configmap dev-db-connection -n idea -o jsonpath='{.data.port}')
+          DATABASE_URL="postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DEV_HOST}:${DEV_PORT}/ideas_dev"
+
+          kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic idea-external-db-dev \
+            --from-literal=DATABASE_URL="$DATABASE_URL" \
+            -n "$NS" --dry-run=client -o yaml | kubectl apply -f -
+
       - name: Deploy isolated preview
         if: ${{ env.COMMAND == 'deploy-preview' }}
         run: |
@@ -103,9 +119,8 @@ jobs:
           helm upgrade --install "$NS" deploy/helm -n "$NS" --create-namespace \
             --set image.backend="$REG/backend:$SHA" \
             --set image.frontend="$REG/frontend:$SHA" \
-            --set postgres.user="$POSTGRES_USER" \
-            --set postgres.password="$POSTGRES_PASSWORD" \
-            --set postgres.db="$POSTGRES_DB" \
+            --set postgres.enabled=false \
+            --set externalDatabaseSecret=idea-external-db-dev \
             --set service.frontendType=LoadBalancer --wait --timeout 8m
           echo "HELM_RC=$?" >> "$GITHUB_ENV"
           set -e

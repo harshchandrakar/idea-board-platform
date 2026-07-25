@@ -2,12 +2,23 @@
 # Runs in CI against `terraform show -json plan`. Blocks off-policy infrastructure.
 package main
 
-# Deny a publicly accessible managed database.
+# Deny a publicly accessible managed database (AWS RDS).
 deny[msg] {
   rc := input.resource_changes[_]
   rc.type == "aws_db_instance"
   rc.change.after.publicly_accessible == true
   msg := sprintf("database %v must not be publicly accessible", [rc.address])
+}
+
+# Deny a publicly accessible managed database (GCP Cloud SQL) — same rule, GCP shape.
+# NOTE: verify this against a real `terraform show -json` plan during rollout;
+# nested-block field paths in the plan JSON can differ by provider version.
+deny[msg] {
+  rc := input.resource_changes[_]
+  rc.type == "google_sql_database_instance"
+  ipc := rc.change.after.settings[_].ip_configuration[_]
+  ipc.ipv4_enabled == true
+  msg := sprintf("database %v must not have a public IPv4 address", [rc.address])
 }
 
 # Deny more nodes than policy allows (example: desired_size on an EKS node group).
