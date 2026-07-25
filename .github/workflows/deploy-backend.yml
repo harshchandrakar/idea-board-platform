@@ -106,11 +106,17 @@ jobs:
               --set externalDatabaseSecret=idea-external-db \
               --set rollout.enabled=true --timeout 5m
           else
+            # Force rollout.enabled=false explicitly — don't trust --reuse-values
+            # for it. A prior canary deploy leaves rollout.enabled=true in the
+            # release; reusing it would render a canary Rollout here, and --wait
+            # would then hang until timeout because a canary Rollout deliberately
+            # pauses for analysis and never reports "ready" on its own.
             helm upgrade --install idea deploy/helm -n idea --create-namespace \
               --reuse-values \
               --set image.backend="$REG/backend:$SHA" \
               --set postgres.enabled=false \
               --set externalDatabaseSecret=idea-external-db \
+              --set rollout.enabled=false \
               --wait --atomic --timeout 5m
           fi
 
