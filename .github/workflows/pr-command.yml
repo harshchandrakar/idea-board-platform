@@ -7,7 +7,12 @@ on:
 
 jobs:
   ops:
-    if: ${{ github.event.issue.pull_request && startsWith(github.event.comment.body, '/ops') }}
+    # Only repo owner/members/collaborators may trigger /ops. Anyone on GitHub
+    # can comment on a public PR (even a closed one), so this gate is required.
+    if: >-
+      ${{ github.event.issue.pull_request
+          && startsWith(github.event.comment.body, '/ops')
+          && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) }}
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -16,19 +21,34 @@ jobs:
       packages: write
       id-token: write
     env:
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      # Secrets are NOT set job-wide any more: each step gets only what it needs.
       PR_NUMBER: ${{ github.event.issue.number }}
-      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
-      LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
     steps:
+      # Refuse PRs from forks: their code (Dockerfiles, Helm chart, ai/ scripts,
+      # requirements.txt) would otherwise run here next to our secrets and cloud
+      # access. Also pins the exact commit that was checked.
+      - name: Only same-repo PRs
+        id: pr
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner, repo: context.repo.repo,
+              pull_number: context.issue.number,
+            });
+            const head = pr.head.repo ? pr.head.repo.full_name : '(deleted fork)';
+            if (head !== `${context.repo.owner}/${context.repo.repo}`) {
+              core.setFailed(`/ops refused: PR head is ${head}; only branches in this repo are allowed.`);
+              return;
+            }
+            core.setOutput('sha', pr.head.sha);
       # issue_comment events point at the DEFAULT branch — explicitly check out
       # the PR's head so the preview builds the PR's code, not main's.
       - uses: actions/checkout@v4
         with:
-          ref: refs/pull/${{ github.event.issue.number }}/head
+          ref: ${{ steps.pr.outputs.sha }}
           fetch-depth: 0   # full history so 'summarize' can diff against main
+          persist-credentials: false   # don't leave GITHUB_TOKEN in .git/config
       - name: Use the PR head commit as the image tag
         run: echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
@@ -38,12 +58,17 @@ jobs:
         run: pip install -r ai/requirements.txt
 
       - name: Interpret the comment (AI -> allowlisted preview command)
+        env:
+          # NEVER put the comment-body expression inside run: — it is pasted
+          # into the script before bash runs, so a comment can inject shell code.
+          # Passing it through an env var keeps it as plain data.
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
         run: |
-          BODY=$(cat <<'EOF'
-          ${{ github.event.comment.body }}
-          EOF
-          )
-          TEXT="${BODY#/ops }"
+          TEXT="${COMMENT_BODY#/ops}"
+          TEXT="${TEXT# }"
           python -m ai.command_router "$TEXT" > /tmp/reply.md
           CMD=$(grep -m1 '^COMMAND=' /tmp/reply.md | cut -d= -f2)
           echo "COMMAND=$CMD" >> "$GITHUB_ENV"
@@ -95,6 +120,9 @@ jobs:
           docker build -t "$REG/frontend:$SHA" app/frontend && docker push "$REG/frontend:$SHA"
       - name: Point this preview at the shared dev DB
         if: ${{ env.COMMAND == 'deploy-preview' }}
+        env:
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
         run: |
           set -e
           NS="idea-pr-${PR_NUMBER}"
@@ -143,6 +171,10 @@ jobs:
       # --- summarize: AI reads the PR diff and explains the changes (read-only) ---
       - name: Summarize PR changes
         if: ${{ env.COMMAND == 'summarize' }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
         run: |
           git fetch origin main:refs/remotes/origin/main --depth=100 2>/dev/null || true
           BASE=$(git merge-base origin/main HEAD 2>/dev/null || echo "")
